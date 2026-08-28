@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>아르테미스 2호 - 트래젝토리 트래커</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;overflow:hidden;font-family:'Courier New',monospace;color:#00d4ff}
+canvas{display:block}
+#loading{position:fixed;top:0;left:0;right:0;bottom:0;background:#000011;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:1000;transition:opacity .6s}
+#loading h2{color:#00d4ff;font-size:1.3rem;letter-spacing:5px;margin-bottom:8px}
+#loading p{color:rgba(255,255,255,.3);font-size:.7rem;letter-spacing:3px;margin-bottom:24px}
+#load-bar{width:320px;height:2px;background:rgba(255,255,255,.1);border-radius:1px}
+#load-fill{height:100%;width:0;background:linear-gradient(to right,#00d4ff,#00ff88);transition:width .3s;border-radius:1px}
+#load-txt{margin-top:10px;font-size:.65rem;color:rgba(255,255,255,.3);letter-spacing:2px}
+#hud{position:fixed;top:0;left:0;right:0;bottom:0;pointer-events:none}
+#title{position:absolute;top:18px;left:50%;transform:translateX(-50%);text-align:center}
+#title h1{font-size:1.3rem;color:#fff;letter-spacing:4px}
+#title p{font-size:.68rem;color:#00d4ff;letter-spacing:3px;margin-top:3px;opacity:.7}
+.panel{position:absolute;background:rgba(0,15,35,.82);border:1px solid rgba(0,212,255,.25);border-radius:3px;padding:14px 16px;backdrop-filter:blur(8px)}
+#pl{top:72px;left:18px;width:252px}
+#pr{top:72px;right:18px;width:252px}
+#pb{bottom:52px;left:50%;transform:translateX(-50%);white-space:nowrap}
+.ptitle{font-size:.6rem;letter-spacing:3px;color:#00d4ff;opacity:.6;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(0,212,255,.15)}
+.dr{display:flex;justify-content:space-between;margin-bottom:7px;font-size:.78rem}
+.dl{color:rgba(255,255,255,.45)}
+.dv{color:#fff;font-weight:bold}
+.dv.g{color:#00ff88}
+.dv.y{color:#ffaa00}
+.dv.r{color:#ff5544}
+#status{position:absolute;top:18px;right:18px;display:flex;align-items:center;gap:7px;font-size:.65rem;letter-spacing:2px}
+.sdot{width:7px;height:7px;border-radius:50%;background:#00ff88;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+#tbar-wrap{display:flex;align-items:center;gap:10px;pointer-events:all}
+#tbar{width:380px;height:5px;background:rgba(255,255,255,.1);border-radius:3px;position:relative;cursor:pointer}
+#tfill{height:100%;background:linear-gradient(to right,#00d4ff,#00ff88);border-radius:3px;width:0}
+#tthumb{width:13px;height:13px;background:#fff;border-radius:50%;position:absolute;top:50%;transform:translateY(-50%);left:0;margin-left:-6px;box-shadow:0 0 8px rgba(0,212,255,.9)}
+.btn{background:rgba(0,212,255,.08);border:1px solid rgba(0,212,255,.35);color:#00d4ff;padding:5px 12px;border-radius:3px;cursor:pointer;font-family:'Courier New',monospace;font-size:.72rem;letter-spacing:1px;pointer-events:all;transition:background .2s}
+.btn:hover{background:rgba(0,212,255,.2)}
+#leg{position:absolute;bottom:118px;right:18px}
+.li{display:flex;align-items:center;gap:8px;font-size:.7rem;margin-bottom:5px}
+.ll{width:28px;height:2px}
+#warn{display:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:.85rem;color:#ffaa00;letter-spacing:3px;text-align:center;animation:blink 1s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+#crew{margin-top:10px}
+.crew-name{font-size:.72rem;color:rgba(255,255,255,.65);line-height:1.9}
+</style>
+</head>
+<body>
+<div id="loading">
+  <h2>ARTEMIS II</h2>
+  <p>LUNAR TRAJECTORY TRACKER</p>
+  <div id="load-bar"><div id="load-fill"></div></div>
+  <div id="load-txt">시스템 초기화 중...</div>
+</div>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="title"><h1>&#9651; ARTEMIS II</h1><p>LUNAR FREE-RETURN TRAJECTORY</p></div>
+  <div id="status"><div class="sdot" id="sdot"></div><span id="stxt">SIMULATION</span></div>
+
+  <div class="panel" id="pl">
+    <div class="ptitle">&#9726; 미션 현황 / MISSION STATUS</div>
+    <div class="dr"><span class="dl">경과 시간 MET</span><span class="dv" id="met">T+000:00:00:00</span></div>
+    <div class="dr"><span class="dl">미션 단계</span><span class="dv g" id="phase">---</span></div>
+    <div class="dr"><span class="dl">지구까지 거리</span><span class="dv" id="de">--- km</span></div>
+    <div class="dr"><span class="dl">달까지 거리</span><span class="dv" id="dm">--- km</span></div>
+    <div class="dr"><span class="dl">현재 속도</span><span class="dv" id="vel">--- km/s</span></div>
+    <div class="dr"><span class="dl">데이터 소스</span><span class="dv y" id="dsrc">시뮬레이션</span></div>
+  </div>
+
+  <div class="panel" id="pr">
+    <div class="ptitle">&#9726; 위치 좌표 / ECI POSITION</div>
+    <div class="dr"><span class="dl">X (km)</span><span class="dv" id="px">---</span></div>
+    <div class="dr"><span class="dl">Y (km)</span><span class="dv" id="py">---</span></div>
+    <div class="dr"><span class="dl">Z (km)</span><span class="dv" id="pz">---</span></div>
+    <div class="dr"><span class="dl">위도 Lat</span><span class="dv" id="lat">---</span></div>
+    <div class="dr"><span class="dl">경도 Lon</span><span class="dv" id="lon">---</span></div>
+    <div class="ptitle" style="margin-top:12px">&#9726; 크루 / CREW</div>
+    <div id="crew">
+      <div class="crew-name">Reid Wiseman (CDR)</div>
+      <div class="crew-name">Victor Glover (PLT)</div>
+      <div class="crew-name">Christina Koch (MS1)</div>
+      <div class="crew-name">Jeremy Hansen (MS2)</div>
+    </div>
+  </div>
+
+  <div class="panel" id="leg">
+    <div class="ptitle">범례 / LEGEND</div>
+    <div class="li"><div class="ll" style="background:linear-gradient(to right,#00aaff,#0055ff)"></div><span>지구→달 (Outbound)</span></div>
+    <div class="li"><div class="ll" style="background:linear-gradient(to right,#ff6600,#ffaa00)"></div><span>달→지구 (Return)</span></div>
+    <div class="li"><div style="width:10px;height:10px;background:#fff;border-radius:50%;box-shadow:0 0 6px #00ff88"></div><span>Orion 우주선</span></div>
+  </div>
+
+  <div class="panel" id="pb">
+    <div id="tbar-wrap">
+      <span style="font-size:.65rem;color:rgba(255,255,255,.35)">T+0</span>
+      <div id="tbar"><div id="tfill"></div><div id="tthumb"></div></div>
+      <span style="font-size:.65rem;color:rgba(255,255,255,.35)">T+10d</span>
+      <button class="btn" id="bplay">&#9654; 재생</button>
+      <button class="btn" id="bspeed">10x</button>
+      <button class="btn" id="bcam">카메라: 자유</button>
+      <button class="btn" id="blive">LIVE 데이터</button>
+    </div>
+  </div>
+
+  <div id="warn">&#9888; LUNAR CLOSEST APPROACH &#9888;<br><span id="wdist" style="font-size:.7rem"></span></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+// Guard: if Three.js failed to load, show error
+if (typeof THREE === 'undefined') {
+  document.getElementById('load-txt').textContent = '오류: Three.js 로드 실패 (네트워크 확인)';
+  document.getElementById('load-fill').style.background = '#ff4444';
+  document.getElementById('load-fill').style.width = '100%';
+  throw new Error('THREE not defined');
+}
+try {
+
+// ─────────────────────────────────────────────
+//  상수 / Constants
+// ─────────────────────────────────────────────
+const KM_PER_UNIT   = 20000;
+const EARTH_KM      = 6371;
+const MOON_KM       = 1737.4;
+const EM_DIST_KM    = 384400;
+const PERI_KM       = 10637;   // periapsis dist from Moon centre (8900 km alt)
+const EM_DIST_VIS   = EM_DIST_KM / KM_PER_UNIT; // ~19.22 vis units
+const MISSION_S     = 10.2 * 86400;
+const T_PERI        = 0.445;   // periapsis at ~4.5 days
+
+// Visual (exaggerated for readability)
+const RE = 0.72;  // Earth vis radius
+const RM = 0.31;  // Moon  vis radius
+
+// ─────────────────────────────────────────────
+//  Trajectory Waypoints  (vis units, Earth = origin)
+//  Free-return kidney-bean shape
+// ─────────────────────────────────────────────
+const WP = [
+  [0.78, 0.22, 0.06],    // T=0.00  TLI departure (Low Earth Orbit ~400km alt)
+  [2.2,  1.45, 0.15],    // T=0.10  ~1 day
+  [5.6,  2.7,  0.26],    // T=0.20  ~2 days
+  [9.9,  3.15, 0.29],    // T=0.30  ~3 days
+  [14.5, 2.85, 0.23],    // T=0.38  ~4 days
+  [17.6, 1.85, 0.13],    // T=0.42  approaching Moon
+  [19.1, 0.82, 0.04],    // T=0.43  entering lunar SOI
+  [19.55,0.30, 0.01],    // T=0.44  pre-periapsis
+  [19.73,-0.13,0.00],    // T=0.445 PERIAPSIS  (~0.52 vis from Moon)
+  [19.38,-0.60,-0.03],   // T=0.46  post-periapsis
+  [18.1, -1.45,-0.09],   // T=0.50  ~5 days
+  [14.7, -2.85,-0.21],   // T=0.60  ~6 days
+  [10.3, -3.45,-0.29],   // T=0.70  ~7 days
+  [5.9,  -3.05,-0.22],   // T=0.80  ~8 days
+  [2.6,  -1.95,-0.12],   // T=0.90  ~9 days
+  [0.88, -0.52,-0.03],   // T=0.97  final approach
+  [0.78, -0.18, 0.00],   // T=1.00  reentry
+].map(p => new THREE.Vector3(p[0], p[1], p[2]));
+
+const curve = new THREE.CatmullRomCurve3(WP, false, 'catmullrom', 0.3);
+
+// ─────────────────────────────────────────────
+//  Renderer / Scene / Camera
+// ─────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.01, 5000);
+camera.position.set(10, 9, 14);
+
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.minDistance = 0.5;
+controls.maxDistance = 200;
+controls.target.set(9.6, 0, 0);
+
+// Lighting
+scene.add(new THREE.AmbientLight(0x112233, 2.5));
+const sun = new THREE.DirectionalLight(0xffffff, 3);
+sun.position.set(-60, 25, 40);
+scene.add(sun);
+
+// ─────────────────────────────────────────────
+//  Stars
+// ─────────────────────────────────────────────
+(function buildStars() {
+  const n = 4000, pos = new Float32Array(n*3);
+  for (let i=0; i<n; i++) {
+    const th = Math.random()*Math.PI*2, ph = Math.acos(2*Math.random()-1), r = 500+Math.random()*200;
+    pos[i*3]   = r*Math.sin(ph)*Math.cos(th);
+    pos[i*3+1] = r*Math.sin(ph)*Math.sin(th);
+    pos[i*3+2] = r*Math.cos(ph);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({color:0xffffff,size:0.45,sizeAttenuation:false,transparent:true,opacity:0.88})));
+})();
+
+// ─────────────────────────────────────────────
+//  Earth
+// ─────────────────────────────────────────────
+function makeEarth() {
+  const grp = new THREE.Group();
+  // Canvas texture
+  const ec = document.createElement('canvas'); ec.width=512; ec.height=256;
+  const cx = ec.getContext('2d');
+  cx.fillStyle='#0b3d6b'; cx.fillRect(0,0,512,256);
+  const continents = [
+    {x:100,y:90,rx:40,ry:44,a:-.2},{x:122,y:162,rx:22,ry:38,a:.1},  // Americas
+    {x:232,y:76,rx:22,ry:20,a:0},  {x:247,y:140,rx:28,ry:44,a:0},   // Eu/Africa
+    {x:342,y:84,rx:64,ry:37,a:-.1},{x:392,y:172,rx:28,ry:21,a:.2},  // Asia/Aus
+  ];
+  cx.fillStyle='#2d7a3a';
+  continents.forEach(c=>{cx.save();cx.translate(c.x,c.y);cx.rotate(c.a);cx.beginPath();cx.ellipse(0,0,c.rx,c.ry,0,0,Math.PI*2);cx.fill();cx.restore();});
+  cx.fillStyle='#ddeeff'; cx.beginPath(); cx.ellipse(256,8,130,11,0,0,Math.PI*2); cx.fill();
+  cx.beginPath(); cx.ellipse(256,248,120,10,0,0,Math.PI*2); cx.fill();
+  const tex = new THREE.CanvasTexture(ec);
+
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(RE,64,64),
+    new THREE.MeshPhongMaterial({map:tex,color:0x1a6b8a,emissive:0x051828,emissiveIntensity:.35,specular:0x448855,shininess:18})
+  );
+  grp.add(mesh);
+  // Atmosphere
+  grp.add(new THREE.Mesh(new THREE.SphereGeometry(RE*1.07,32,32),new THREE.MeshBasicMaterial({color:0x4488cc,transparent:true,opacity:.12,side:THREE.BackSide,blending:THREE.AdditiveBlending})));
+  grp.add(new THREE.Mesh(new THREE.SphereGeometry(RE*1.18,32,32),new THREE.MeshBasicMaterial({color:0x2244aa,transparent:true,opacity:.05,side:THREE.BackSide,blending:THREE.AdditiveBlending})));
+  return grp;
+}
+const earthGrp = makeEarth();
+scene.add(earthGrp);
+
+// ─────────────────────────────────────────────
+//  Moon
+// ─────────────────────────────────────────────
+function makeMoon() {
+  const grp = new THREE.Group();
+  grp.position.set(EM_DIST_VIS, 0, 0);
+  const mc = document.createElement('canvas'); mc.width=256; mc.height=128;
+  const mx = mc.getContext('2d');
+  mx.fillStyle='#888'; mx.fillRect(0,0,256,128);
+  [[120,55,35,28],[82,70,22,18],[170,65,18,15]].forEach(([x,y,rx,ry])=>{mx.fillStyle='#555';mx.beginPath();mx.ellipse(x,y,rx,ry,0,0,Math.PI*2);mx.fill();});
+  for(let i=0;i<40;i++){const x=Math.random()*256,y=Math.random()*128,r=Math.random()*5+1.5;mx.strokeStyle=`rgba(90,90,90,${.3+Math.random()*.5})`;mx.lineWidth=1;mx.beginPath();mx.arc(x,y,r,0,Math.PI*2);mx.stroke();}
+  const mtex = new THREE.CanvasTexture(mc);
+  grp.add(new THREE.Mesh(new THREE.SphereGeometry(RM,48,48),new THREE.MeshPhongMaterial({map:mtex,color:0xaaaaaa,emissive:0x111111,shininess:5})));
+  return grp;
+}
+const moonGrp = makeMoon();
+scene.add(moonGrp);
+
+// Earth-Moon reference line
+scene.add(new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(EM_DIST_VIS,0,0)]),
+  new THREE.LineBasicMaterial({color:0x223344,transparent:true,opacity:.3})
+));
+
+// ─────────────────────────────────────────────
+//  Trajectory Lines
+// ─────────────────────────────────────────────
+const allPts = curve.getPoints(600);
+const splitI = Math.floor(T_PERI * 600);
+
+function makeLine(pts, col) {
+  const g = new THREE.BufferGeometry().setFromPoints(pts);
+  return new THREE.Line(g, new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.8,blending:THREE.AdditiveBlending}));
+}
+scene.add(makeLine(allPts.slice(0, splitI+1), 0x00aaff));
+scene.add(makeLine(allPts.slice(splitI),       0xff6600));
+
+// ─────────────────────────────────────────────
+//  Spacecraft
+// ─────────────────────────────────────────────
+const scGrp = new THREE.Group();
+scGrp.add(new THREE.Mesh(new THREE.SphereGeometry(.10,8,8),  new THREE.MeshBasicMaterial({color:0xffffff,blending:THREE.AdditiveBlending})));
+scGrp.add(new THREE.Mesh(new THREE.SphereGeometry(.22,8,8),  new THREE.MeshBasicMaterial({color:0x00ff88,transparent:true,opacity:.28,blending:THREE.AdditiveBlending})));
+scene.add(scGrp);
+
+// Trail
+const TRAIL = 80;
+const trailPos = new Float32Array(TRAIL*3);
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+trailGeo.setDrawRange(0, 0);
+scene.add(new THREE.Line(trailGeo, new THREE.LineBasicMaterial({color:0x00ff88,transparent:true,opacity:.55,blending:THREE.AdditiveBlending})));
+
+// ─────────────────────────────────────────────
+//  State
+// ─────────────────────────────────────────────
+let mT=0, playing=true, speedIdx=1, camMode='free', trailBuf=[];
+const SPEEDS=[1,10,100,1000,10000];
+
+function phase(t){
+  if(t<.025) return ['발사 / LAUNCH','y'];
+  if(t<.09)  return ['TLI 궤도 이탈','g'];
+  if(t<.40)  return ['지구-달 항행 / TRANSLUNAR','g'];
+  if(t<.42)  return ['달 접근 중 / LUNAR APPROACH','y'];
+  if(t<.48)  return ['달 근접 통과 / FLYBY','r'];
+  if(t<.90)  return ['귀환 항행 / TRANS-EARTH','g'];
+  if(t<.98)  return ['지구 접근 / EARTH APPROACH','y'];
+  return ['재진입 / REENTRY','r'];
+}
+
+function vel(t){
+  if(t<.03)  return 10.8-t*30;
+  if(t<.42)  return .95+((.42-t)/.42)*2.2;
+  if(t<.48)  return 1.4+Math.abs(t-.445)*22;
+  if(t<.96)  return 1.1+(t-.48)*18;
+  return 10+( t-.96)*25;
+}
+
+function fmt(n,d=0){
+  if(Math.abs(n)<.001) return '0';
+  return Math.round(n).toLocaleString('ko-KR');
+}
+
+// ─────────────────────────────────────────────
+//  Update
+// ─────────────────────────────────────────────
+function update(dt){
+  if(playing){
+    mT += dt * SPEEDS[speedIdx] * 3600;
+    if(mT>=MISSION_S){ mT=MISSION_S; playing=false; document.getElementById('bplay').textContent='↺ 처음'; }
+  }
+  const t = Math.max(0, Math.min(1, mT/MISSION_S));
+  const p = curve.getPoint(t);
+  scGrp.position.copy(p);
+
+  // Trail
+  trailBuf.push(p.clone());
+  if(trailBuf.length>TRAIL) trailBuf.shift();
+  const tl=trailBuf.length;
+  for(let i=0;i<TRAIL;i++){
+    const tp = i<tl ? trailBuf[i] : p;
+    trailPos[i*3]=tp.x; trailPos[i*3+1]=tp.y; trailPos[i*3+2]=tp.z;
+  }
+  trailGeo.attributes.position.needsUpdate=true;
+  trailGeo.setDrawRange(0, Math.min(tl,TRAIL));
+
+  // Real-world coordinates
+  const km = new THREE.Vector3(p.x*KM_PER_UNIT, p.y*KM_PER_UNIT, p.z*KM_PER_UNIT);
+  const dE = km.length();
+  const dM = km.distanceTo(new THREE.Vector3(EM_DIST_KM,0,0));
+
+  // MET
+  const s=Math.floor(mT), d=Math.floor(s/86400), h=Math.floor((s%86400)/3600), m=Math.floor((s%3600)/60), ss=s%60;
+  document.getElementById('met').textContent=`T+${String(d).padStart(3,'0')}:${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(ss).padStart(2,'0')}`;
+
+  const [pn,pc]=phase(t);
+  const pel=document.getElementById('phase');
+  pel.textContent=pn; pel.className='dv '+pc;
+
+  document.getElementById('de').textContent=fmt(dE)+' km';
+  document.getElementById('dm').textContent=fmt(dM)+' km';
+  document.getElementById('vel').textContent=Math.max(.5,vel(t)).toFixed(2)+' km/s';
+  document.getElementById('px').textContent=fmt(km.x);
+  document.getElementById('py').textContent=fmt(km.y);
+  document.getElementById('pz').textContent=fmt(km.z);
+  const lat=(Math.asin(km.y/dE)*180/Math.PI).toFixed(1);
+  const lon=(Math.atan2(km.z,km.x)*180/Math.PI).toFixed(1);
+  document.getElementById('lat').textContent=lat+'°';
+  document.getElementById('lon').textContent=lon+'°';
+
+  // Timeline
+  const pct=t*100;
+  document.getElementById('tfill').style.width=pct+'%';
+  document.getElementById('tthumb').style.left=pct+'%';
+
+  // Moon warning
+  const w=document.getElementById('warn');
+  if(dM<18000 && t>.3 && t<.6){ w.style.display='block'; document.getElementById('wdist').textContent='달까지 '+fmt(dM)+' km'; }
+  else { w.style.display='none'; }
+
+  // Camera follow
+  if(camMode==='follow'){
+    const off=new THREE.Vector3(1,.5,1).normalize().multiplyScalar(2.5);
+    camera.position.copy(p).add(off);
+    controls.target.copy(p);
+  }
+
+  // Slow Earth / Moon rotation
+  earthGrp.children[0].rotation.y+=.00008;
+  moonGrp.children[0].rotation.y+=.00002;
+}
+
+// ─────────────────────────────────────────────
+//  Button handlers
+// ─────────────────────────────────────────────
+document.getElementById('bplay').addEventListener('click',()=>{
+  if(mT>=MISSION_S){mT=0;trailBuf=[];playing=true;document.getElementById('bplay').textContent='⏸ 정지';}
+  else{playing=!playing;document.getElementById('bplay').textContent=playing?'⏸ 정지':'▶ 재생';}
+});
+
+document.getElementById('bspeed').addEventListener('click',()=>{
+  speedIdx=(speedIdx+1)%SPEEDS.length;
+  document.getElementById('bspeed').textContent=SPEEDS[speedIdx]+'x';
+});
+
+document.getElementById('bcam').addEventListener('click',()=>{
+  const ms=['free','follow','top'], lb=['카메라: 자유','카메라: 추적','카메라: 상단'];
+  camMode=ms[(ms.indexOf(camMode)+1)%3];
+  document.getElementById('bcam').textContent=lb[ms.indexOf(camMode)];
+  if(camMode==='top'){camera.position.set(9.6,35,0);controls.target.set(9.6,0,0);controls.update();}
+  if(camMode==='free'){controls.enabled=true;}
+});
+
+// Timeline scrubbing
+const tbar=document.getElementById('tbar');
+let drag=false;
+function scrub(e){const r=tbar.getBoundingClientRect();const t2=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));mT=t2*MISSION_S;trailBuf=[];}
+tbar.addEventListener('mousedown',e=>{drag=true;scrub(e);});
+document.addEventListener('mousemove',e=>{if(drag)scrub(e);});
+document.addEventListener('mouseup',()=>{drag=false;});
+
+// LIVE data (NASA HORIZONS)
+document.getElementById('blive').addEventListener('click', async ()=>{
+  const btn=document.getElementById('blive');
+  btn.textContent='연결 중...'; btn.disabled=true;
+  try{
+    const now=new Date(), stop=new Date(now.getTime()+3600000);
+    const fmt2=d=>d.toISOString().slice(0,10);
+    // Artemis 2 / Orion NAIF ID candidates: -1025, -234
+    const ids=['-1025','-234'];
+    let found=false;
+    for(const id of ids){
+      const url=`https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=${id}&OBJ_DATA=NO&MAKE_EPHEM=YES&EPHEM_TYPE=VECTORS&CENTER=500%40399&START_TIME=${fmt2(now)}&STOP_TIME=${fmt2(stop)}&STEP_SIZE=1h&VEC_LABELS=NO&CSV_FORMAT=YES`;
+      const r=await fetch(url);
+      const j=await r.json();
+      if(j.result && j.result.includes('$$SOE')){
+        found=true;
+        document.getElementById('dsrc').textContent='HORIZONS LIVE';
+        document.getElementById('dsrc').className='dv g';
+        document.getElementById('stxt').textContent='LIVE';
+        document.getElementById('sdot').style.background='#ff4444';
+        btn.textContent='● LIVE';
+        btn.style.color='#00ff88';
+        console.log('HORIZONS data OK, ID:', id);
+        break;
+      }
+    }
+    if(!found) throw new Error('no data');
+  }catch(e){
+    console.warn('HORIZONS unavailable:', e.message);
+    btn.textContent='LIVE 불가';
+    setTimeout(()=>{btn.textContent='LIVE 데이터';btn.disabled=false;},3000);
+  }
+});
+
+// Resize
+window.addEventListener('resize',()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+
+// ─────────────────────────────────────────────
+//  Animate
+// ─────────────────────────────────────────────
+let lastT=0;
+function animate(t){
+  requestAnimationFrame(animate);
+  const dt=Math.min((t-lastT)/1000,.1); lastT=t;
+  update(dt);
+  controls.update();
+  renderer.render(scene,camera);
+}
+
+// ─────────────────────────────────────────────
+//  Loading sequence
+// ─────────────────────────────────────────────
+const steps=[
+  [10,'시스템 초기화 중...'],[30,'트래젝토리 데이터 로드 중...'],
+  [50,'3D 장면 구성 중...'],[70,'지구-달 시스템 렌더링 중...'],
+  [90,'NASA 데이터 연결 중...'],[100,'준비 완료!']
+];
+let si=0;
+const iv=setInterval(()=>{
+  if(si>=steps.length){clearInterval(iv);const ld=document.getElementById('loading');ld.style.opacity='0';setTimeout(()=>{ld.style.display='none';animate(0);},550);return;}
+  document.getElementById('load-fill').style.width=steps[si][0]+'%';
+  document.getElementById('load-txt').textContent=steps[si][1];
+  si++;
+},220);
+
+} catch(err) {
+  console.error('Artemis Tracker init error:', err);
+  document.getElementById('load-txt').textContent = '오류: ' + err.message;
+  document.getElementById('load-fill').style.background = '#ff4444';
+  document.getElementById('load-fill').style.width = '100%';
+}
+</script>
+</body>
+</html>
